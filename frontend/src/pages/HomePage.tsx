@@ -20,8 +20,9 @@ import { useSession } from "@/lib/auth-client";
 import { useSessionsStore } from "@/stores/sessionsStore";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { GroupSelector } from "@/components/shared/GroupSelector";
+import { Dialog } from "@/components/ui/dialog";
 import { cn, formatCurrency, formatDate, formatSessionTimeRange, getSessionTitle } from "@/lib/utils";
-import type { MemberStats, Session } from "@/types";
+import type { MemberStats, Session, UnpaidSessionItem } from "@/types";
 
 const WEEKDAYS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
 const HOURS = Array.from({ length: 15 }, (_, index) => index + 7);
@@ -157,6 +158,7 @@ function StatCard({
   trend,
   tone = "green",
   className,
+  onClick,
 }: {
   icon: typeof Calendar;
   label: string;
@@ -164,6 +166,7 @@ function StatCard({
   trend: string;
   tone?: "green" | "amber" | "red";
   className?: string;
+  onClick?: () => void;
 }) {
   const toneClass = {
     green: "bg-[#e7f6ec] text-[#16a34a]",
@@ -171,8 +174,14 @@ function StatCard({
     red: "bg-[#fdecec] text-[#dc2626]",
   }[tone];
 
-  return (
-    <div className={cn("flex flex-col gap-2.5 rounded-[14px] border border-[#e8e7e2] bg-white px-[18px] py-4", className)}>
+  const cardClass = cn(
+    "flex flex-col gap-2.5 rounded-[14px] border border-[#e8e7e2] bg-white px-[18px] py-4 text-left",
+    onClick && "cursor-pointer transition-colors hover:border-[#18181b]",
+    className
+  );
+
+  const content = (
+    <>
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-[12.5px] font-medium text-[#71717a]">
           <Icon size={14} />
@@ -189,8 +198,18 @@ function StatCard({
           {trend}
         </span>
       </div>
-    </div>
+    </>
   );
+
+  if (onClick) {
+    return (
+      <button type="button" onClick={onClick} className={cardClass}>
+        {content}
+      </button>
+    );
+  }
+
+  return <div className={cardClass}>{content}</div>;
 }
 
 function SessionThumb({ kind }: { kind: "personal" | "group" }) {
@@ -341,6 +360,10 @@ export default function HomePage() {
   const [calendarView, setCalendarView] = useState<CalendarView>("month");
   const [joinedSessions, setJoinedSessions] = useState<Session[]>([]);
   const [joinedLoading, setJoinedLoading] = useState(true);
+  const [debtDialogOpen, setDebtDialogOpen] = useState(false);
+  const [unpaidSessions, setUnpaidSessions] = useState<UnpaidSessionItem[]>([]);
+  const [unpaidLoading, setUnpaidLoading] = useState(false);
+  const [unpaidError, setUnpaidError] = useState<string | null>(null);
 
   useEffect(() => {
     fetch(selectedGroupId);
@@ -398,6 +421,19 @@ export default function HomePage() {
   const userName = session?.user.name ?? "bạn";
   const debt = myStats?.debt ?? 0;
 
+  const openDebtDialog = () => {
+    setDebtDialogOpen(true);
+    setUnpaidLoading(true);
+    setUnpaidError(null);
+    api.getUnpaidSessions(selectedGroupId)
+      .then((res) => setUnpaidSessions(res.sessions))
+      .catch(() => {
+        setUnpaidSessions([]);
+        setUnpaidError("Không tải được danh sách kèo chưa trả tiền.");
+      })
+      .finally(() => setUnpaidLoading(false));
+  };
+
   return (
     <div>
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
@@ -433,6 +469,7 @@ export default function HomePage() {
           trend={debt > 0 ? "Cần nộp" : "Đã ổn"}
           tone={debt > 0 ? "amber" : "green"}
           className="min-[769px]:col-span-2 min-[1025px]:col-span-1"
+          onClick={openDebtDialog}
         />
       </section>
 
@@ -716,6 +753,59 @@ export default function HomePage() {
           </section>
         </div>
       </div>
+
+      <Dialog open={debtDialogOpen} onClose={() => setDebtDialogOpen(false)} title="Kèo chưa trả tiền" className="sm:max-w-lg">
+        {unpaidLoading ? (
+          <div className="py-8 text-center text-sm text-[#71717a]">Đang tải danh sách kèo...</div>
+        ) : unpaidError ? (
+          <div className="py-6 text-center text-sm text-[#dc2626]">{unpaidError}</div>
+        ) : unpaidSessions.length === 0 ? (
+          <EmptyState icon="✅" title="Đã hoàn thành thanh toán" description="Bạn không còn kèo nào chưa trả tiền." />
+        ) : (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between rounded-xl border border-[#e8e7e2] bg-[#f7f7f5] px-3.5 py-2.5 text-sm">
+              <span className="text-[#71717a]">Tổng {unpaidSessions.length} kèo chưa thanh toán</span>
+              <span className="font-bold text-[#b07410]">
+                {formatCurrency(unpaidSessions.reduce((sum, item) => sum + item.amountOwed, 0))}
+              </span>
+            </div>
+            {unpaidSessions.map((item) => {
+              const title = item.sessionName?.trim() || item.venue;
+              const timeRange = item.endTime ? `${item.startTime} - ${item.endTime}` : item.startTime;
+              const recipient = item.paymentToPot ? "Quỹ nhóm" : item.recipientName;
+              return (
+                <Link
+                  key={item.paymentId}
+                  to={`/sessions/${item.sessionId}`}
+                  onClick={() => setDebtDialogOpen(false)}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-[#e8e7e2] bg-white px-3.5 py-3 transition-colors hover:border-[#18181b]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[13.5px] font-semibold text-[#18181b]">{title}</div>
+                    <div className="mt-0.5 truncate text-xs text-[#71717a]">
+                      {formatDate(item.date)} · {timeRange}
+                      {item.groupName ? ` · ${item.groupName}` : ""}
+                    </div>
+                    {recipient && (
+                      <div className="mt-0.5 truncate text-[11.5px] text-[#71717a]">
+                        Nộp cho: <span className="font-medium text-[#18181b]">{recipient}</span>
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    <span className="text-[13.5px] font-bold text-[#dc2626]">{formatCurrency(item.amountOwed)}</span>
+                    {item.payerMarkedPaid && (
+                      <span className="rounded-md bg-[#fbf2dc] px-2 py-0.5 text-[10.5px] font-semibold text-[#b07410]">
+                        Chờ xác nhận
+                      </span>
+                    )}
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        )}
+      </Dialog>
     </div>
   );
 }

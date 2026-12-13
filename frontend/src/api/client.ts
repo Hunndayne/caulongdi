@@ -15,6 +15,7 @@ import type {
   JoinLinkPreview,
   ReceiptParseResult,
   AiUsageStatus,
+  UnpaidSessionItem,
   ChatMessage,
   SendChatMessageResponse,
   GroupPaymentSettings,
@@ -131,6 +132,10 @@ export const api = {
   // Stats
   getStats: (groupId?: string) =>
     request<StatsResponse>(groupId ? `/api/stats?groupId=${encodeURIComponent(groupId)}` : "/api/stats"),
+  getUnpaidSessions: (groupId?: string) =>
+    request<{ sessions: UnpaidSessionItem[] }>(
+      groupId ? `/api/stats/unpaid-sessions?groupId=${encodeURIComponent(groupId)}` : "/api/stats/unpaid-sessions"
+    ),
 
   // Chat
   getChatMessages: (groupId: string, limit = 80) =>

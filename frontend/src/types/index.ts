@@ -339,6 +339,22 @@ export interface StatsResponse {
   monthlyStats: { month: string; session_count: number; total_cost: number }[];
 }
 
+export interface UnpaidSessionItem {
+  paymentId: string;
+  sessionId: string;
+  sessionName?: string;
+  date: string;
+  startTime: string;
+  endTime?: string;
+  venue: string;
+  groupId?: string;
+  groupName?: string;
+  amountOwed: number;
+  payerMarkedPaid: boolean;
+  paymentToPot: boolean;
+  recipientName?: string;
+}
+
 export interface ChatMessage {
   id: string;
   groupId: string;

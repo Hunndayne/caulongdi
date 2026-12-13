@@ -190,6 +190,104 @@ function emptyStatsResponse() {
   };
 }
 
+type UnpaidSessionRow = {
+  payment_id: string;
+  session_id: string;
+  session_name: string | null;
+  date: string;
+  start_time: string;
+  end_time: string | null;
+  venue: string;
+  group_id: string | null;
+  group_name: string | null;
+  amount_owed: number;
+  payer_marked_paid: number;
+  payment_to_pot: number | null;
+  recipient_name: string | null;
+};
+
+stats.get("/unpaid-sessions", async (c) => {
+  const groupId = c.req.query("groupId")?.trim();
+  const userId = c.get("userId");
+
+  try {
+    if (groupId && !(await canAccessGroup(c, groupId))) {
+      return c.json({ error: "Forbidden" }, 403);
+    }
+
+    const baseSelect = `
+      SELECT
+        p.id AS payment_id,
+        s.id AS session_id,
+        s.name AS session_name,
+        s.date,
+        s.start_time,
+        s.end_time,
+        s.venue,
+        s.group_id,
+        g.name AS group_name,
+        p.amount_owed,
+        p.payer_marked_paid,
+        s.payment_to_pot,
+        recipient.name AS recipient_name
+      FROM payments p
+      JOIN members m ON m.id = p.member_id
+      JOIN sessions s ON s.id = p.session_id
+      LEFT JOIN groups g ON g.id = s.group_id
+      LEFT JOIN members recipient ON recipient.id = p.recipient_member_id
+    `;
+
+    const rows = groupId
+      ? await c.env.DB.prepare(`
+          ${baseSelect}
+          WHERE m.user_id = ?
+            AND m.is_active = 1
+            AND m.is_walkin = 0
+            AND s.group_id = ?
+            AND p.paid = 0
+            AND p.amount_owed > 0
+          ORDER BY s.date DESC, s.start_time DESC
+        `)
+          .bind(userId, groupId)
+          .all()
+      : await c.env.DB.prepare(`
+          ${baseSelect}
+          JOIN group_members viewer_gm
+            ON viewer_gm.group_id = s.group_id
+           AND viewer_gm.user_id = ?
+          WHERE m.user_id = ?
+            AND m.is_active = 1
+            AND m.is_walkin = 0
+            AND p.paid = 0
+            AND p.amount_owed > 0
+          ORDER BY s.date DESC, s.start_time DESC
+        `)
+          .bind(userId, userId)
+          .all();
+
+    const sessions = (rows.results as UnpaidSessionRow[]).map((row) => ({
+      paymentId: row.payment_id,
+      sessionId: row.session_id,
+      sessionName: row.session_name ?? undefined,
+      date: row.date,
+      startTime: row.start_time,
+      endTime: row.end_time ?? undefined,
+      venue: row.venue,
+      groupId: row.group_id ?? undefined,
+      groupName: row.group_name ?? undefined,
+      amountOwed: row.amount_owed,
+      payerMarkedPaid: Boolean(row.payer_marked_paid),
+      paymentToPot: row.payment_to_pot === 1,
+      recipientName: row.recipient_name ?? undefined,
+    }));
+
+    return c.json({ sessions });
+  } catch (error) {
+    if (!isMissingGroupSchema(error)) throw error;
+    return c.json({ sessions: [] });
+  }
+});
+
 stats.get("/", async (c) => {
   const groupId = c.req.query("groupId")?.trim();
 

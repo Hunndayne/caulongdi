@@ -6,6 +6,10 @@ export const createAuth = (env: Env, request?: Request) => {
   const origin = (
     request ? new URL(request.url).origin : env.FRONTEND_URL ?? ""
   ).trim();
+  const frontendUrl = env.FRONTEND_URL?.trim();
+  const trustedOrigins = Array.from(
+    new Set([origin, frontendUrl].filter((value): value is string => Boolean(value)))
+  );
 
   return betterAuth({
     baseURL: origin,
@@ -18,7 +22,7 @@ export const createAuth = (env: Env, request?: Request) => {
         clientSecret: env.GOOGLE_CLIENT_SECRET,
       },
     },
-    trustedOrigins: origin ? [origin] : [],
+    trustedOrigins,
     user: {
       modelName: "users",
       fields: {
